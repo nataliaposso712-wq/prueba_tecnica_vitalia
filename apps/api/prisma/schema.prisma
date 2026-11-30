@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EstadoAutorizacion {
+  AUTORIZADA
+  EN_AUDITORIA
+  ANULADA
+
+  @@map("estado_autorizacion")
+}
+
+model Afiliado {
+  id                        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documento                 String   @unique @db.VarChar(10)
+  inicioPoliza              DateTime @map("inicio_poliza") @db.Date
+  antiguedadReconocida      DateTime @map("antiguedad_reconocida") @db.Date
+  // Categorias CIE-10 de 3 caracteres, p. ej. {E11, J45}
+  preexistenciasCie10       String[] @default([]) @map("preexistencias_cie10")
+  // Pesos enteros del año de vigencia vigente al cargar los datos (informado por el core)
+  copagosExternosAnioActual BigInt   @default(0) @map("copagos_externos_anio_actual")
+  creadoEn                  DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+
+  autorizaciones Autorizacion[]
+
+  @@map("afiliados")
+}
+
+model Autorizacion {
+  id              String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  afiliadoId      String             @map("afiliado_id") @db.Uuid
+  servicio        String             @db.VarChar(6)
+  ips             String             @db.VarChar(10)
+  estado          EstadoAutorizacion
+  // Pesos enteros, nunca flotante
+  copago          BigInt
+  // Dato de salud: nunca se expone a RECEPCION_IPS
+  diagnostico     String             @db.VarChar(7)
+  // 'PREEXISTENCIA' o null
+  motivoRevision  String?            @map("motivo_revision") @db.VarChar(20)
+  usuarioRegistro String             @map("usuario_registro") @db.VarChar(50)
+  fechaHora       DateTime           @map("fecha_hora") @db.Timestamptz(3)
+  creadoEn        DateTime           @default(now()) @map("creado_en") @db.Timestamptz(3)
+
+  afiliado Afiliado @relation(fields: [afiliadoId], references: [id], onDelete: Restrict)
+
+  // Listado del dia por IPS
+  @@index([ips, fechaHora], map: "autorizaciones_ips_fecha_hora_idx")
+  // Agregacion del acumulado anual por afiliado
+  @@index([afiliadoId, fechaHora, estado], map: "autorizaciones_afiliado_fecha_hora_estado_idx")
+  @@map("autorizaciones")
+}
